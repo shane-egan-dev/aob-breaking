@@ -766,22 +766,22 @@ function renderCheck(){
  else if(nearHourly()){n.hidden=false;n.className="notice";n.textContent="The full check runs at :59 and will cover this.";b.disabled=true;b.textContent="Back at :10"}
  else{n.hidden=true;b.disabled=false;b.textContent="Check now"}
 }
-/* Check now / Scan now / Build in Canva queue a request; the next scheduled run (every hour at :59) picks it up.
+/* Check now / Scan now / Build in Canva queue a request; the hourly sync (at :20) books the run a couple of minutes later.
    For something that can't wait, "Run it now in Claude" opens the Claude version of the app. */
-function nextRun(){const d=new Date();d.setSeconds(0,0);if(d.getMinutes()>=59)d.setHours(d.getHours()+1);d.setMinutes(59);return d}
+function nextRun(){const d=new Date();d.setSeconds(0,0);if(d.getMinutes()>=20)d.setHours(d.getHours()+1);d.setMinutes(22);return d}
 async function queueReq(kind,extra){const at=nextRun();await db.doc("requests/"+kind+"-"+Date.now()).set(Object.assign({kind,status:"queued",requestedAt:new Date().toISOString(),runAt:at.toISOString()},extra||{}));return at}
 $("scanNow").onclick=async()=>{
  const n=$("scanNotice"),b=$("scanNow");n.hidden=false;
  if(!db){n.className="notice err";n.textContent="Sign in first.";return}
  b.disabled=true;n.className="notice";n.textContent="Queuing a scan…";
- try{const at=await queueReq("scan");n.textContent="Queued: the "+hm(at)+" run will do a full viral scan.";setTimeout(()=>{b.disabled=false},60e3)}
+ try{const at=await queueReq("scan");n.textContent="Queued: a viral scan starts about "+hm(at)+".";setTimeout(()=>{b.disabled=false},60e3)}
  catch(e){b.disabled=false;n.className="notice err";n.textContent="Couldn't queue it. Try again."}
 };
 async function checkNow(focus){
  const n=$("checkNotice"),b=$("checkNow");n.hidden=false;
  if(!db){n.className="notice err";n.textContent="Sign in first.";return}
  b.disabled=true;n.className="notice";n.textContent="Queuing a check…";
- try{const at=await queueReq("check",focus?{focus}:{});n.textContent=(focus?"Checking “"+focus.slice(0,60)+"”. ":"")+"Queued: the "+hm(at)+" run will check it first.";setTimeout(()=>{b.disabled=false},60e3)}
+ try{const at=await queueReq("check",focus?{focus}:{});n.textContent=(focus?"Checking “"+focus.slice(0,60)+"”. ":"")+"Queued: a check starts about "+hm(at)+".";setTimeout(()=>{b.disabled=false},60e3)}
  catch(e){b.disabled=false;n.className="notice err";n.textContent="Couldn't queue it. Try again."}
  if(focus)setView("system");
 }
