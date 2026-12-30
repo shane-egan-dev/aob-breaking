@@ -74,6 +74,15 @@ svg{display:block}
 .health em{font-style:normal;color:var(--ink2);margin-left:auto;flex:none}
 .sech{display:flex;align-items:center;gap:8px;margin:4px 4px 8px;font-size:12px;font-weight:600;color:var(--ink2);text-transform:uppercase;letter-spacing:.06em}
 .sech b{color:var(--red)}
+/* platform pauses from the Account Safety app (Shane, 30 Dec 2026) */
+.pz{display:flex;gap:12px;align-items:center;margin:0 0 10px;padding:11px 12px 11px 14px;border-radius:12px;background:var(--ambersoft);font-size:14px;line-height:1.38}
+.pz svg.pf{width:16px;height:16px;color:var(--amber);flex:none}
+.pz .pzt{flex:1;min-width:0}
+.pz .pzt b{font-weight:600}
+.pz .pzt small{display:block;color:var(--ink2);font-size:12.5px;margin-top:1px}
+.pz .btn{flex:none}
+.pz.ending{background:var(--fill)}
+.pz.ending svg.pf{color:var(--ink2)}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 4px 14px;scrollbar-width:none}
 .chips button{flex:none;display:flex;align-items:center;gap:6px;border:0;background:var(--card);border-radius:999px;padding:7px 13px;font-size:14px;min-height:36px;box-shadow:0 0 0 1px var(--sep);color:var(--ink)}
 .chips button svg{width:13px;height:13px}
@@ -85,6 +94,7 @@ svg{display:block}
 <main class="wrap" id="inbox">
   <div class="title"><h1>Inbox</h1><span id="count"></span></div>
   <button class="health" id="health" hidden></button>
+  <div id="pauses"></div>
   <section id="live"></section>
   <div class="chips" id="chips" role="group" aria-label="Platform"></div>
 
@@ -311,6 +321,7 @@ body.sheet-on .sheet{transform:none}
 <main class="wrap" id="system">
   <div class="title"><h1>System</h1></div>
   <div class="grp" id="sysStatus"></div>
+  <div id="pausesSys"></div>
   <div class="grp"><div class="cell"><span>Check for breaking news now</span><button class="btn sm pri" id="checkNow">Check now</button></div><div class="cell"><span>Scan for viral posts now</span><button class="btn sm" id="scanNow">Scan now</button></div></div>
   <p class="notice" id="checkNotice" hidden></p>
   <p class="notice" id="scanNotice" hidden></p>
@@ -594,8 +605,7 @@ function healthIssue(){
  if(lv&&inUKHours()&&Date.now()-lv>2.5*HOUR)return {t:"No viral scan for "+ago(new Date(lv).toISOString()).replace(" ago",""),d:"Check the Mac is awake and the AOB Breaking task is on."};
  if(mb.noMac||mv.noMac)return {t:"The last check ran without your Mac",d:"It used web search only. Wake the Mac and keep the Claude app open."};
  if(c&&c.status==="failed"&&Date.now()-tms(c.doneAt||c.startedAt)<3*HOUR)return {t:"Your last Check now didn't run",d:c.note||"No reason given."};
- const note=String(mv.note||"");const p=note.match(/\b(X|Instagram|TikTok|Facebook|Threads)\b[^.;]{0,40}\bpaused\b[^.;]{0,40}/i);
- if(p&&Date.now()-tms(mv.lastRunAt)<3*HOUR)return {t:p[0].trim().replace(/^./,c=>c.toUpperCase()),d:"Other platforms are scanning as normal."};
+ /* platform pauses: shown as their own cards with End pause (renderPauses) */
  return null;
 }
 function renderHealth(){
@@ -603,6 +613,42 @@ function renderHealth(){
  if(h&&/gone quiet|No viral scan/.test(h.t)&&refreshAll&&Date.now()-lastRefresh>60e3)refreshAll();$("mark").classList.toggle("ok",!h);
  if(!h){el.hidden=true;return}
  el.hidden=false;paint(el,h.t+h.d,`${I.warn}<span><b>${esc(h.t)}.</b> ${esc(h.d)}</span><em>Details</em>`);
+}
+
+/* ---------------- platform pauses (Shane, 30 Dec 2026) ----------------
+   The scans copy the Account Safety app's live pauses into meta/pauses. "End pause" saves a request in meta/unpause;
+   the next scan (or any AOB task that opens social platforms) ends the pause in Account Safety, exactly like its own
+   End pause button, and marks the request appliedAt. A card shows only while a platform is paused. */
+const PZ_KIND={captcha:"Wants a check in Chrome",["signed-out"]:"Signed out in Chrome","rate-limit":"Asked us to slow down"};
+const PZ_HINT={captcha:"Do the check in Chrome on the Mac first.",["signed-out"]:"Sign back in in Chrome on the Mac first.","rate-limit":"It also ends by itself."};
+function pauseList(){
+ const pl=(state.meta.pauses||{}).platforms||{},rq=(state.meta.unpause||{}).requests||{},now=Date.now(),out=[];
+ PLATS.forEach(p=>{const z=pl[p];if(!z||tms(z.until)<=now)return;const r=rq[p];
+  const ending=!!(r&&r.at&&!r.appliedAt&&tms(r.at)>=tms(z.at||0)&&now-tms(r.at)<3*HOUR);
+  out.push(Object.assign({p,ending,reqAt:ending?r.at:null},z))});
+ return out;
+}
+function pauseHtml(z){
+ const until=ukTime(z.until),k=PZ_KIND[z.kind]||"Paused";
+ if(z.ending)return `<div class="pz ending">${PF[z.p]||""}<div class="pzt"><b>${esc(PN[z.p])}: ending the pause</b><small>The next scan ends it, by ${esc(hm(nextCheckTime()))}.</small></div></div>`;
+ return `<div class="pz">${PF[z.p]||""}<div class="pzt"><b>${esc(PN[z.p])} paused until ${esc(until)}</b><small>${esc(k)}${z.reason?": "+esc(String(z.reason).slice(0,90)):""}. ${esc(PZ_HINT[z.kind]||"")}</small></div><button class="btn sm" data-unpause="${esc(z.p)}">End pause</button></div>`;
+}
+function renderPauses(){
+ const list=pauseList(),key=JSON.stringify(list.map(z=>[z.p,z.until,z.ending,z.kind,z.reason]).concat([hm(nextCheckTime())]));
+ ["pauses","pausesSys"].forEach(id=>{const el=$(id);if(!el)return;
+  if(paint(el,key,list.map(pauseHtml).join("")))el.querySelectorAll("[data-unpause]").forEach(b=>b.onclick=()=>endPause(b.dataset.unpause,b))});
+}
+async function endPause(p,btn){
+ if(!db){toast("Can't save from this view");return}
+ btn.disabled=true;
+ const both=p==="instagram"||p==="threads"?["instagram","threads"]:[p];
+ try{
+  const ref=db.doc("meta/unpause"),snap=await ref.get(),cur=(snap&&typeof snap.data==="function"&&snap.data())||{};
+  const requests=Object.assign({},cur.requests||{}),at=new Date().toISOString();
+  both.forEach(x=>requests[x]={at,by:"Shane"});
+  await ref.set(Object.assign({},cur,{requests}));
+  toast(both.length>1?"Instagram and Threads: the next scan ends the pause":PN[p]+": the next scan ends the pause");
+ }catch(e){btn.disabled=false;toast("Couldn't save. Try again.")}
 }
 
 /* ---------------- inbox ---------------- */
@@ -629,7 +675,7 @@ function paint(el,key,fill){if(el._k===key)return false;el._k=key;if(typeof fill
 function invalidate(){["live","chips","lists","pane","sheetBody","health","sysStatus","watch","viralLog","earlier"].forEach(id=>{const e=$(id);if(e)e._k=null})}
 let missedOpen=false;
 function renderInbox(){
- renderHealth();
+ renderHealth();renderPauses();
  /* breaking */
  const live=state.alerts.filter(isLive).sort((x,y)=>(x.rank||9)-(y.rank||9)||tms(y.runAt)-tms(x.runAt));
  const L=$("live");
@@ -859,7 +905,7 @@ function applyHash(){
 }
 addEventListener("hashchange",()=>{pendingHash=decodeURIComponent(location.hash.slice(1));applyHash()});
 function render(){renderInbox();if(view==="system")renderSystem()}
-render();setInterval(()=>{tick();renderHealth();if(view==="system")renderSystem()},30000);
+render();setInterval(()=>{tick();renderHealth();renderPauses();if(view==="system")renderSystem()},30000);
 setInterval(()=>document.querySelectorAll("[data-t]").forEach(e=>{e.textContent=ago(e.dataset.t)}),60000);
 
 /* ---------------- Supabase: data, sign-in, live updates ---------------- */
